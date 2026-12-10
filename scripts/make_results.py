@@ -5,7 +5,8 @@ Outputs (under ``paper/figures/`` and ``outputs/``):
 * ``<name>_phylomorphospace.png`` -- PCA of every reconstructed node shape
   (tips + ancestors) with the tree edges drawn in shape space.
 * ``<name>_shapes.png``           -- the reconstructed root shape overlaid on
-  the tip mean shapes (2D directly; 3D projected onto its first two PCs).
+  the tip mean shapes (2D directly; 3D in one coordinate plane of the
+  aligned shapes, set per dataset by ``view``).
 * ``results_summary.csv`` / ``results_table.tex`` -- one row per dataset.
 
 Usage
@@ -50,6 +51,9 @@ DATASETS = [
         landmarks_csv="data/guenon_3d/justLandmarks.csv",
         tree_path="data/guenon_3d/guenon_tree.nex",
         species_col="genus_species", landmark_regex=r"^lm\d+[xyz]$",
+        # Plane of the aligned coordinates shown in the shape panel.
+        view=(0, 2), view_name="lateral view",
+        view_labels=("x (antero-posterior)", "z (dorso-ventral)"),
     ),
 ]
 
@@ -133,17 +137,12 @@ def shape_overlay(cfg, node_df, ax):
     names = node_df["node_names"].astype(str).to_numpy()
     coords = node_df.iloc[:, 2:].to_numpy(dtype=float)
 
-    # Project to 2D for plotting (3D -> first 2 PCs of the pooled landmark cloud).
-    def to_xy(flat):
-        pts = flat.reshape(-1, d)
-        if d == 2:
-            return pts
-        return pts @ proj
+    # 2D shapes are drawn as they are; 3D shapes in the coordinate plane
+    # given by the dataset's ``view``.
+    view = cfg.get("view", (0, 1))
 
-    if d == 3:
-        allpts = coords.reshape(-1, 3)
-        allpts = allpts - allpts.mean(0)
-        proj = np.linalg.svd(allpts, full_matrices=False)[2][:2].T
+    def to_xy(flat):
+        return flat.reshape(-1, d)[:, list(view)]
 
     is_internal = np.array([n.startswith("xx_") for n in names])
     for i in np.where(~is_internal)[0]:
@@ -155,11 +154,15 @@ def shape_overlay(cfg, node_df, ax):
         xy = to_xy(coords[root_idx[0]])
         ax.scatter(xy[:, 0], xy[:, 1], s=20, color="#d62728", zorder=3,
                    label="reconstructed root")
-    ax.set_title(f"{cfg['label']} — landmark shapes")
+    title = f"{cfg['label']} — landmark shapes"
+    if cfg.get("view_name"):
+        title += f" ({cfg['view_name']})"
+    ax.set_title(title)
     ax.legend(fontsize=7, loc="best")
     ax.set_aspect("equal", "datalim")
-    ax.set_xlabel("x" if d == 2 else "shape PC1")
-    ax.set_ylabel("y" if d == 2 else "shape PC2")
+    xlabel, ylabel = cfg.get("view_labels", ("x", "y"))
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
 
 
 def main():

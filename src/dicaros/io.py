@@ -24,17 +24,36 @@ one of:
 
 ``drop_cols`` removes specific coordinate columns *after* selection (e.g.
 repeated landmarks), by 0-based index into the selected coordinate block.
+
+Species names
+-------------
+Tree files usually write ``Genus_species`` where tables write ``Genus
+species``. Names are therefore put into one standard form before the table is
+matched against the tree (:func:`standard_species_name`): surrounding
+whitespace is removed and each run of whitespace inside the name becomes one
+underscore. The outputs use that form.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import warnings
 
 import numpy as np
 import pandas as pd
 
-__all__ = ["load_landmarks", "write_outputs"]
+__all__ = ["load_landmarks", "write_outputs", "standard_species_name"]
+
+
+def standard_species_name(name):
+    """Species name in the form used to match the table against the tree.
+
+    Surrounding whitespace is removed and each run of whitespace inside the
+    name becomes one underscore, so ``"Papilio glaucus"`` and
+    ``"Papilio_glaucus"`` are the same species.
+    """
+    return re.sub(r"\s+", "_", str(name).strip())
 
 # Common landmark-column naming schemes, tried in order during auto-detection.
 # Each must capture a per-landmark axis so the count is a multiple of d.
@@ -100,7 +119,8 @@ def load_landmarks(
     landmarks : pandas.DataFrame
         Coordinate columns only, ``(n_specimens, n_landmarks*d)``.
     species : pandas.Series
-        Species label per row.
+        Species label per row, in the standard form of
+        :func:`standard_species_name` (spaces written as underscores).
     """
     df = pd.read_csv(csv_path)
 
@@ -108,7 +128,18 @@ def load_landmarks(
         raise KeyError(
             f"species column {species_col!r} not found. Available: {list(df.columns)[:15]}..."
         )
-    species = df[species_col].astype(str)
+    written = df[species_col].astype(str)
+    species = written.map(standard_species_name)
+    spellings = written.groupby(species).unique()
+    merged = spellings[spellings.map(len) > 1]
+    if len(merged):
+        examples = "; ".join(" = ".join(repr(s) for s in v) for v in merged.iloc[:5])
+        warnings.warn(
+            f"{len(merged)} species are written in more than one way in column "
+            f"{species_col!r} and are treated as one species each (spaces and "
+            f"underscores are not distinguished): {examples}",
+            stacklevel=2,
+        )
 
     provided = [x is not None for x in (landmark_cols, landmark_start, landmark_regex)]
     if sum(provided) > 1:

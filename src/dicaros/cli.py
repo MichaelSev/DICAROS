@@ -45,6 +45,9 @@ def build_parser():
                    help="per-species mean estimator (default: euclidean)")
     p.add_argument("--scale", type=float, default=1.0,
                    help="multiply output coordinates (default: 1.0)")
+    p.add_argument("--solver-iterations", type=int, default=100,
+                   help="steps the solver may take per ancestor "
+                        "(default: 100, as in the published method)")
     p.add_argument("--internal-prefix", default="xx_",
                    help="prefix for internal node labels (default: xx_)")
     p.add_argument("--output-dir", required=True, help="directory for outputs")
@@ -66,8 +69,24 @@ def main(argv=None):
 
     # Import after arg parsing so --help is instant and JAX_PLATFORMS is set in time.
     from .pipeline import reconstruct
+    from .trees import TreeInputError
 
-    result = reconstruct(
+    try:
+        result = _run(reconstruct, args)
+    except TreeInputError as err:
+        print(f"dicaros: error: {err}", file=sys.stderr)
+        return 2
+
+    n_nodes = len(result.node_shapes)
+    n_tips = len(result.kept_taxa)
+    print(f"Reconstructed {n_nodes} nodes ({n_tips} tips, {n_nodes - n_tips} internal).")
+    print(f"  shapes : {result.paths.get('shapes_csv')}")
+    print(f"  tree   : {result.paths.get('tree_nwk')}")
+    return 0
+
+
+def _run(reconstruct, args):
+    return reconstruct(
         landmarks_csv=args.landmarks,
         tree_path=args.tree,
         d=args.dim,
@@ -79,6 +98,7 @@ def main(argv=None):
         idxs=args.idxs,
         mean_method=args.mean,
         scale=args.scale,
+        solver_iterations=args.solver_iterations,
         internal_prefix=args.internal_prefix,
         output_dir=args.output_dir,
         output_prefix=args.output_prefix,
@@ -86,13 +106,6 @@ def main(argv=None):
         threads=args.threads,
         verbose=not args.quiet,
     )
-
-    n_nodes = len(result.node_shapes)
-    n_tips = len(result.kept_taxa)
-    print(f"Reconstructed {n_nodes} nodes ({n_tips} tips, {n_nodes - n_tips} internal).")
-    print(f"  shapes : {result.paths.get('shapes_csv')}")
-    print(f"  tree   : {result.paths.get('tree_nwk')}")
-    return 0
 
 
 if __name__ == "__main__":

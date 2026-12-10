@@ -5,8 +5,9 @@ This module wires together the steps the original notebooks performed by hand:
 1. Load the landmark table and pick the coordinate columns (:mod:`dicaros.io`).
 2. Collapse specimens to one mean shape per species, Euclidean or Frechet,
    warning on single-specimen tips (:mod:`dicaros.mean`).
-3. Load + prune the phylogeny to the species present, resolving NEXUS translate
-   tables and polytomies (:mod:`dicaros.trees`).
+3. Check the phylogeny (rooted, fully bifurcating, strictly positive branch
+   lengths), resolve NEXUS translate tables and prune it to the species
+   present (:mod:`dicaros.trees`).
 4. Run the DICAROS bottom-up reconstruction (:mod:`dicaros.recon`).
 5. Return / write the reconstructed shapes for every node and the tree with
    internal nodes labelled.
@@ -35,6 +36,8 @@ class ReconstructionResult:
     mean_shapes: object  # pandas.DataFrame from species_means
     kept_taxa: list = field(default_factory=list)
     paths: dict = field(default_factory=dict)
+    # ancestor name -> how far the path between its two descendants ends from
+    # its target, as a fraction of the distance between them (0 = exact)
 
 
 def reconstruct(
@@ -51,6 +54,7 @@ def reconstruct(
     mean_method="euclidean",
     frechet_options=None,
     scale=1.0,
+    solver_iterations=100,
     internal_prefix="xx_",
     output_dir=None,
     output_prefix="reconstructed",
@@ -82,6 +86,10 @@ def reconstruct(
         Options for the Frechet optimiser.
     scale : float
         Multiply output coordinates (branch lengths unaffected). Default 1.0.
+    solver_iterations : int
+        How many steps the search for the path between two sibling shapes
+        may take for each ancestor (default 100, the setting of the
+        published method).
     internal_prefix : str
         Prefix for internal-node labels.
     output_dir : str or None
@@ -99,6 +107,13 @@ def reconstruct(
     Returns
     -------
     ReconstructionResult
+
+    Raises
+    ------
+    dicaros.TreeInputError
+        If the tree is not rooted, is not fully bifurcating, or has a branch
+        whose length is missing, zero or negative. See :mod:`dicaros.trees`
+        for the input requirements.
     """
     import sys
 
@@ -124,6 +139,13 @@ def reconstruct(
     # empty string is JAX's documented "auto-pick whatever accelerator is
     # present", which is correct for CUDA/ROCm/TPU. "cpu" pins to CPU.
     os.environ.setdefault("JAX_PLATFORMS", "" if device == "gpu" else "cpu")
+
+    from .recon import _check_solver_iterations
+    _check_solver_iterations(solver_iterations)
+
+    # 0. Fail fast on an invalid tree (unrooted, not bifurcating, or a branch
+    #    length that is not strictly positive) before the expensive steps below.
+    _trees.load_tree(tree_path)
 
     # 1. Load landmarks.
     _log(f"Loading landmarks from {os.path.basename(landmarks_csv)} ...")
@@ -168,7 +190,8 @@ def reconstruct(
     from .recon import reconstruct_tree
 
     node_df, labelled_newick = reconstruct_tree(
-        newick, mean_df, d=d, scale=scale, internal_prefix=internal_prefix
+        newick, mean_df, d=d, scale=scale, internal_prefix=internal_prefix,
+        solver_iterations=solver_iterations,
     )
 
     # 5. Write outputs.

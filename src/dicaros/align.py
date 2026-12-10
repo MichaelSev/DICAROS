@@ -3,8 +3,11 @@
 Two alignment modes are supported, mirroring the original pipeline:
 
 * **Full Generalised Procrustes Analysis (GPA)** -- every landmark contributes
-  to the fit (``align_shapes`` with ``idxs=None``). Uses ``scipy.spatial.procrustes``
-  (centring + unit-norm scaling + optimal rotation/reflection).
+  to the fit (``align_shapes`` with ``idxs=None``). This is the alignment of
+  the published DICAROS code (Severinsen et al. 2026), ported operation for
+  operation: every shape is centred, rotated (or reflected) onto the running
+  mean, and given **the same size as every other shape**. Coordinates stay in
+  the units of the input; see :func:`align_shapes` for the common size.
 * **Anchored alignment** -- only a chosen subset of landmarks (``idxs``) drives
   the rotation/scale fit, which is then applied to the whole shape
   (``align_shapes`` with an ``idxs`` list). Useful when a few homologous
@@ -18,8 +21,12 @@ scale factor, originally adapted by Michael Lind Severinsen.
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial import procrustes
 from scipy.linalg import orthogonal_procrustes
+
+# Passes of full GPA and its stopping tolerance on the change of the mean
+# shape: the values used for the published butterfly reconstruction.
+GPA_ITERATIONS = 100
+GPA_TOLERANCE = 1e-4
 
 __all__ = [
     "procrustes_with_transform",
@@ -31,8 +38,11 @@ __all__ = [
 
 def to_nd(shapes, d):
     """Reshape ``(n_shapes, n_landmarks * d)`` (or a single flat shape) to
-    ``(n_shapes, n_landmarks, d)``."""
+    ``(n_shapes, n_landmarks, d)``; an array already in that form is returned
+    unchanged."""
     arr = np.asarray(shapes, dtype=float)
+    if arr.ndim == 3:
+        return arr
     if arr.ndim == 1:
         arr = arr[None, :]
     n_shapes = arr.shape[0]
@@ -91,15 +101,36 @@ def procrustes_with_transform(data1, data2):
     return mtx1, mtx2, disparity, R, s
 
 
-def _gpa_full(landmarks_nd, n_iter=10):
-    """Full GPA: iteratively align every shape to the running mean using all
-    landmarks. Returns ``(aligned (n, k, d), reference (k, d))``."""
-    reference = np.mean(landmarks_nd, axis=0)
-    aligned = landmarks_nd
+def _fit_to_reference(reference, shape):
+    """Rotate (or reflect) the centred ``shape`` onto the centred ``reference``
+    and rescale it to the reference's size."""
+    U, _, Vt = np.linalg.svd(shape.T @ reference)
+    rotated = shape @ (U @ Vt)
+    return rotated * np.sqrt(np.sum(reference ** 2) / np.sum(rotated ** 2))
+
+
+def _gpa_full(landmarks_nd, n_iter=GPA_ITERATIONS, tolerance=GPA_TOLERANCE):
+    """Full GPA as in the published DICAROS code (``help_functions/
+    align_shapes.py``): each pass centres every shape, rotates it onto the mean
+    of the current shapes and gives it that mean's size. Returns
+    ``(aligned (n, k, d), reference (k, d))``.
+
+    After any pass all shapes have exactly the same size. The mean of
+    equal-sized shapes is smaller than they are, so that common size decreases
+    by a constant factor per pass while the shapes themselves settle within a
+    few passes; ``n_iter`` therefore fixes the output scale.
+    """
+    aligned = np.array(landmarks_nd, dtype=float, copy=True)
+    mean_shape = new_mean = aligned.mean(axis=0)
     for _ in range(n_iter):
-        aligned = np.array([procrustes(reference, shape)[1] for shape in landmarks_nd])
-        reference = np.mean(aligned, axis=0)
-    return aligned, reference
+        mean_shape = aligned.mean(axis=0)
+        reference = mean_shape - mean_shape.mean(axis=0)
+        aligned = np.array([_fit_to_reference(reference, shape - shape.mean(axis=0))
+                            for shape in aligned])
+        new_mean = aligned.mean(axis=0)
+        if np.sum(np.abs(new_mean - mean_shape)) < tolerance:
+            break
+    return aligned + mean_shape.mean(axis=0), new_mean
 
 
 def _gpa_anchored(landmarks_nd, idxs, n_iter=2):
@@ -138,8 +169,8 @@ def align_shapes(shapes, d, idxs=None, n_iter=None):
         If ``None``, full GPA on every landmark. Otherwise, anchor the fit on
         these landmark indices only.
     n_iter : int or None
-        Number of refinement iterations. Defaults to 10 (full GPA) or 2
-        (anchored), matching the original pipeline.
+        Number of passes. Defaults to 100 (full GPA, the value used for the
+        published butterfly reconstruction) or 2 (anchored).
 
     Returns
     -------
@@ -147,8 +178,16 @@ def align_shapes(shapes, d, idxs=None, n_iter=None):
         ``(n_shapes, n_landmarks, d)`` aligned shapes.
     reference : ndarray
         ``(n_landmarks, d)`` mean reference shape.
+
+    Notes
+    -----
+    With full GPA every aligned shape has the same size (root summed squared
+    distance of its landmarks from their centroid), so size differences between
+    shapes are removed. That common size is in the units of the input: the size
+    of the mean of the input shapes, reduced by a constant factor at each pass
+    (see :func:`_gpa_full`). A single shape is only centred.
     """
     landmarks_nd = to_nd(shapes, d)
     if idxs is None:
-        return _gpa_full(landmarks_nd, n_iter=10 if n_iter is None else n_iter)
+        return _gpa_full(landmarks_nd, n_iter=GPA_ITERATIONS if n_iter is None else n_iter)
     return _gpa_anchored(landmarks_nd, idxs, n_iter=2 if n_iter is None else n_iter)
