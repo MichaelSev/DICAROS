@@ -105,8 +105,9 @@ def species_means(
         n = subset.shape[0]
 
         if n == 1:
-            # One observation: it IS the mean. Standardise it on its own so it
-            # lands in the same Procrustes frame as multi-specimen means.
+            # One observation: it IS the mean. Passing it through the alignment
+            # only centres it; like a multi-specimen mean it keeps the units of
+            # the input, and the cross-species alignment below sets its size.
             singletons.append(str(sp))
             mean_flat = to_flat(align_shapes(subset, d, idxs=None)[0])[0]
         elif method == "euclidean":

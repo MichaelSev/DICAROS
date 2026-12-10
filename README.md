@@ -24,7 +24,7 @@ shapes for all nodes plus the tree with internal nodes labelled.
 
 ## Installation
 
-Requires Python ≥ 3.10. From the repository root, run (note the **trailing dot**
+Requires Python ≥ 3.11. From the repository root, run (note the **trailing dot**
 — it means "install the package in this directory"):
 
 ```bash
@@ -60,10 +60,9 @@ dicaros ... --device gpu
 ```
 
 CPU is the default and is recommended for exact reproducibility; GPU is roughly
-6–8× faster on the bundled datasets (see `paper/` Table S1) and matches the CPU
-result to floating-point tolerance. DICAROS runs comfortably on a 49 GB GPU;
-only very large landmark configurations risk exceeding GPU memory, in which case
-use CPU.
+6–7× faster on the bundled datasets (see `paper/` Table S1). CPU and GPU results
+agree closely but not bit for bit. The bundled datasets need about 5 GB of GPU
+memory; if a larger dataset exceeds the GPU's memory, use CPU.
 
 ## Input expectations
 
@@ -71,13 +70,33 @@ use CPU.
   - a **species/taxon column** (any name; pass it as `--species-col`), and
   - the **landmark coordinate columns** (`n_landmarks × d` of them).
 
+  Species names are matched against the tree with spaces and underscores
+  treated as the same character, so `Papilio glaucus` in the table matches
+  `Papilio_glaucus` in the tree. Outputs write names with underscores.
+
+  Coordinates can be in any units (pixels, millimetres, ...): multiplying
+  every input shape by a constant multiplies every reconstructed shape by the
+  same constant.
+
   Coordinate columns are **auto-detected** — you normally don't describe them.
   Detection recognises the usual schemes (`x1,y1,x2,y2,…`; `lm1x,lm1y,lm1z,…`;
   `1.X,1.Y,1.Z,…`; `X1,Y1,…`) and otherwise uses *all numeric columns except the
   species column*. Leading metadata columns (ids, sex, museum, …) are ignored.
 - **Tree** — Newick (`.nwk`, `.tre`, `.txt`) or NEXUS (`.nex`), including
   10kTrees-style `translate` tables. It is pruned to the species present in the
-  CSV, and any polytomies are resolved.
+  CSV. The tree is taken as a fixed, known phylogeny and must be:
+  - **rooted** — each ancestor is reconstructed from its descendants only, so
+    the root position affects the result and is taken as given;
+  - **fully bifurcating** — polytomies are not resolved for you, because how
+    they are resolved changes the reconstructed ancestors;
+  - with a **finite, strictly positive length on every branch** — missing,
+    zero and negative lengths are rejected. Lengths are not normalised; only
+    the ratio of sibling branch lengths matters, so units are irrelevant and
+    the tree need not be ultrametric.
+
+  A tree that breaks any of these stops the run immediately with an error
+  naming the offending branches (`dicaros.TreeInputError`); nothing is repaired
+  silently.
 - **Dimension** — `--dim 2` or `--dim 3`.
 
 ## Quick start (command line)
@@ -134,6 +153,7 @@ result.mean_shapes      # the per-species mean shapes that seeded the tips
 | `mean_method` / `--mean` | `euclidean` (default), `frechet` | Per-species mean: ordinary Euclidean mean, or the Fréchet (Karcher) mean on the landmark manifold. |
 | `idxs` / `--idxs` | `None` (default) or list of ints | Landmarks that anchor the cross-species Procrustes alignment. Omit for full GPA on all landmarks; supply indices to align on a chosen subset (e.g. homologous reference points). |
 | `scale` / `--scale` | float (default `1.0`) | Multiply output coordinates (branch lengths untouched). |
+| `solver_iterations` / `--solver-iterations` | int (default `100`) | How many steps the solver may take for each ancestor. The default is the setting of the published method. |
 | `device` / `--device` | `cpu` (default), `gpu` | JAX platform. `gpu` needs `pip install -e ".[gpu]"`. |
 | `threads` / `--threads` | int (default: all cores) | Cap CPU threads (see *Performance* below). |
 | `verbose` / `--quiet` | on by default / `--quiet` to silence | Progress messages. |
@@ -154,11 +174,13 @@ repeated landmarks).
 
 > **⚠️ Resource intensity.** DICAROS reconstruction is compute- and
 > memory-heavy: the LDDMM geodesic integration with the flow-differential lift
-> builds a large JAX/XLA graph. Expect on the order of **~10 GB of RAM** for the
-> bundled datasets (more for larger landmark sets / deeper trees, and similar on
-> GPU vRAM), **all CPU cores by default**, and runtimes from minutes (small/3D)
-> to ~1–2 hours (the 217-tip 2D leaf set on CPU). Make sure the machine has
-> enough free memory before launching, especially on a shared server.
+> builds a large JAX/XLA graph. On the bundled datasets a CPU run peaks at
+> **about 11 GB of RAM** (guenon skulls) and **about 29 GB** (the 217-species
+> leaf set) and takes 7 and 18 minutes on 12 cores of a desktop CPU; a GPU run
+> takes 1 to 3 minutes and about 5 GB of GPU memory (see `paper/` Table S1).
+> Time and memory grow with the number of species and of landmarks, and
+> **all CPU cores are used by default**. Make sure the machine has enough free
+> memory before launching, especially on a shared server.
 
 By default JAX/XLA sizes its CPU thread pool to **all logical cores**, so on a
 shared server `dicaros` will use the whole machine. To be polite:
@@ -207,10 +229,26 @@ OMP_NUM_THREADS=8 python scripts/make_results.py
 Don't `cd scripts && python make_results.py` — it resolves paths relative to the
 repo root, and it needs the package installed (`import dicaros`). This runs the
 **full reconstruction of both datasets**, so it is the heaviest entry point:
-~10 GB RAM and up to ~1–2 hours on CPU for the leaf set (see *Performance*
-above); add `--load` to reuse existing `outputs/` and only redraw the figures.
+about 30 GB RAM and about 20 minutes on a 12-core CPU for the leaf set (see
+*Performance* above); add `--load` to reuse existing `outputs/` and only redraw the figures.
 It produces `paper/figures/<name>_results.png` (phylomorphospace + shape
 overlays), `results_summary.csv` and `results_table.tex`.
+
+## Tests
+
+The package comes with a test suite (tree input checks, alignment, species
+names, the placement of ancestors along branches, the solver, and an
+end-to-end run on small synthetic data). It runs in a few minutes on a laptop:
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+The same tests run automatically on GitHub for every push and pull request
+(`.github/workflows/tests.yml`). `validation/` holds the scripts that compare
+`dicaros` with the published DICAROS code on the butterfly data of the method
+paper.
 
 ## Bundled datasets
 
