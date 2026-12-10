@@ -24,8 +24,16 @@ shapes for all nodes plus the tree with internal nodes labelled.
 
 ## Installation
 
-Requires Python ≥ 3.11. From the repository root, run (note the **trailing dot**
-— it means "install the package in this directory"):
+Requires Python ≥ 3.11. Install the released version from
+[PyPI](https://pypi.org/project/dicaros/):
+
+```bash
+pip install dicaros
+```
+
+To work on the code, or to use the bundled example data and scripts, install
+from a clone of the repository instead. From the repository root, run (note the
+**trailing dot** — it means "install the package in this directory"):
 
 ```bash
 git clone https://github.com/MichaelSev/DICAROS.git
@@ -33,7 +41,7 @@ cd DICAROS
 pip install -e .            # the "." is required!
 ```
 
-That one command does everything: it installs all dependencies
+Either command does everything: it installs all dependencies
 ([JAX](https://github.com/google/jax) [CPU build],
 [hyperiax](https://github.com/ComputationalEvolutionaryMorphometry/hyperiax) ≥ 3,
 [jaxgeometry](https://bitbucket.org/stefansommer/jaxgeometry), `numpy`, `pandas`,
@@ -43,7 +51,7 @@ That one command does everything: it installs all dependencies
   executable to find — it's created by the install; just type `dicaros --help`), and
 * **`import dicaros`** works in Python.
 
-Until you run `pip install -e .`, both `import dicaros` and the `dicaros`
+Until you run one of the install commands, both `import dicaros` and the `dicaros`
 command will fail — that is the cause of the usual "ModuleNotFoundError" /
 "command not found" on first try. Use a fresh virtual environment (conda or
 `venv`) to keep it isolated.
@@ -55,7 +63,8 @@ bundle CUDA. So a plain install runs on CPU even on a GPU box. For an NVIDIA
 GPU, install the CUDA build of JAX via the `gpu` extra, then pass `--device gpu`:
 
 ```bash
-pip install -e ".[gpu]"     # installs jax[cuda12]
+pip install "dicaros[gpu]"  # from PyPI; installs jax[cuda12]
+pip install -e ".[gpu]"     # or, from a clone of the repository
 dicaros ... --device gpu
 ```
 
@@ -260,7 +269,7 @@ paper.
 See `data/guenon_3d/source_README.md` for the guenon data provenance and
 citations.
 
-<img src="/examples/guenon_skull_trajectory.gif" alt="Demo GIF">
+<img src="https://raw.githubusercontent.com/MichaelSev/DICAROS/main/examples/guenon_skull_trajectory.gif" alt="Demo GIF">
 
 ## Citation
 
@@ -275,4 +284,4 @@ reconstruction relies on `hyperiax` and `jaxgeometry`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/MichaelSev/DICAROS/blob/main/LICENSE).

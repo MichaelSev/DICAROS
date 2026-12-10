@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dicaros"
-version = "0.1.0"
+version = "0.2.0"
 description = "Ancestral shape reconstruction on phylogenies via DICAROS LDDMM landmark dynamics"
 readme = "README.md"
 license = { text = "MIT" }
